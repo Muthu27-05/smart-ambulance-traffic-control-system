@@ -1,0 +1,90 @@
+{% load static %}
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>SpeedWay</title>
+
+<style>
+*{
+    margin:0;
+    padding:0;
+    box-sizing:border-box;
+    font-family:Arial, Helvetica, sans-serif;
+}
+
+body{
+    display:flex;
+    justify-content:center;
+    align-items:center;
+    height:100vh;
+    background:#f4f6f9;
+}
+
+.container{
+    display:flex;
+    flex-direction:column;
+    align-items:center;
+    gap:28px;
+}
+
+.profile img{
+    width:200px;
+    height:200px;
+    border-radius:50%;
+    object-fit:cover;
+}
+
+.btn{
+    width:165px;
+    padding:12px 0;
+    border:none;
+    border-radius:30px;
+    font-size:15px;
+    font-weight: bold;
+    cursor:pointer;
+    transition:0.3s;
+}
+
+.traffic{
+    background:#f7bcbc;
+    color:#222;
+}
+
+.traffic:hover{
+    background:#f2a8a8;
+}
+
+.emergency{
+    background:#b9f68f;
+    color:#222;
+}
+
+.emergency:hover{
+    background:#a8ef7c;
+}
+</style>
+</head>
+
+<body>
+
+<div class="container">
+
+    <div class="profile">
+        <!-- Replace profile.jpg with your image -->
+        <img src="{% static 'assets/images/logos.jpg' %}" alt="Profile">
+    </div>
+    <a href="/signal_login/" >
+    <button class="btn traffic">
+        Traffic controler
+    </button></a>
+    <a href="/login/">
+    <button class="btn emergency">
+        Emergency vehicle
+    </button></a>
+
+</div>
+
+</body>
+</html>

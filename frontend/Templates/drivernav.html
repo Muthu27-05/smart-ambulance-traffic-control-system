@@ -1,0 +1,131 @@
+{% load static %}
+<nav class="navbar bg-dark">
+    <div class="container-fluid d-flex justify-content-between align-items-center">
+        <div class="d-flex align-items-center">
+            <img src="{% static 'assets/images/logos.jpg' %}" alt="logo" height="50px" width="50px" class="rounded-circle">
+            <h3 style="color: aliceblue;" class="ms-2 mb-0">SpeedWay</h3>
+        </div>
+        
+        <div>
+            <ul class="navbar-nav d-flex flex-row mb-0 align-items-center">
+                <li class="nav-item me-3">
+                    <a class="nav-link active text-white" aria-current="page" href="/ev/ambulance/">Home</a>
+                </li>
+                <li class="nav-item me-3">
+                    <a class="nav-link text-white" href="#">link</a>
+                </li>
+                <li class="nav-item dropdown me-3">
+                    <a class="nav-link dropdown-toggle text-white" href="#" role="button" data-bs-toggle="dropdown" aria-expanded="false">
+                        menu
+                    </a>
+                    <ul class="dropdown-menu">
+                        <li><a class="dropdown-item" href="#">somthing</a></li>
+                        <li><a class="dropdown-item" href="#">Another action</a></li>
+                        <li><hr class="dropdown-divider"></li>
+                        <li><a class="dropdown-item" href="#">Something else here</a></li>
+                    </ul>
+                </li>
+                <!-- Logout replaced with Circle Profile -->
+                <li class="nav-item ms-2" onclick="toggleProfileModal()" style="cursor: pointer;">
+                    {% if request.user.driver_image %}
+                        <img src="{{ request.user.driver_image.url }}" alt="Profile" class="profile-circle">
+                    {% else %}
+                        <div class="profile-circle">Img</div>
+                    {% endif %}
+                </li>
+            </ul>
+        </div>
+    </div>
+</nav>
+
+<!-- Profile Modal Popup -->
+<div id="profileModal" class="profile-modal" onclick="if(event.target === this) toggleProfileModal()">
+    <div class="profile-modal-content">
+        {% if request.user.driver_image %}
+            <img src="{{ request.user.driver_image.url }}" alt="Profile Image">
+        {% else %}
+            <div style="width: 80px; height: 80px; border-radius: 50%; background: #444; display: inline-flex; align-items: center; justify-content: center; margin-bottom: 10px; font-weight: bold; color: #fff;">No Img</div>
+        {% endif %}
+        <h3 style="margin: 5px 0 15px 0; color: #00d2d3;">Driver Profile</h3>
+        <p style="margin: 5px 0; text-align: left; color: #fff;"><strong>Name:</strong> {{ request.user.username }}</p>
+        <p style="margin: 5px 0; text-align: left; color: #fff;"><strong>Type:</strong> {{ request.user.vehicle_type }}</p>
+        <p style="margin: 5px 0; text-align: left; color: #fff;"><strong>Vehicle No:</strong> {{ request.user.vehicle_id }}</p>
+        <p style="margin: 5px 0; text-align: left; color: #fff;"><strong>Phone:</strong> {{ request.user.phone_number }}</p>
+        
+        <br>
+        <a href="/logout/" class="logout-link">Logout</a><br>
+        <button class="close-btn" onclick="toggleProfileModal()">Close</button>
+    </div>
+</div>
+
+<style>
+    /* Profile Circle Style inside Nav */
+    .profile-circle {
+        width: 40px;
+        height: 40px;
+        border-radius: 50%;
+        object-fit: cover;
+        border: 2px solid #00d2d3;
+        background: #444;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        font-weight: bold;
+        color: #fff;
+        font-size: 13px;
+    }
+
+    /* Modal Popup Style */
+    .profile-modal {
+        display: none;
+        position: fixed;
+        top: 0; left: 0; width: 100%; height: 100%;
+        background: rgba(0,0,0,0.7);
+        z-index: 2000;
+        justify-content: center;
+        align-items: center;
+    }
+    .profile-modal-content {
+        background: #222;
+        padding: 20px;
+        border-radius: 12px;
+        width: 80%;
+        max-width: 320px;
+        text-align: center;
+        color: #fff;
+        box-shadow: 0 4px 20px rgba(0,0,0,0.5);
+        border: 1px solid #444;
+    }
+    .profile-modal-content img {
+        width: 80px; height: 80px;
+        border-radius: 50%;
+        object-fit: cover;
+        border: 3px solid #00d2d3;
+        margin-bottom: 10px;
+    }
+    .close-btn {
+        background: #e84118;
+        color: white;
+        border: none;
+        padding: 8px 15px;
+        border-radius: 6px;
+        cursor: pointer;
+        font-weight: bold;
+        margin-top: 15px;
+    }
+    .logout-link {
+        display: inline-block;
+        margin-top: 12px;
+        color: #ff4757;
+        text-decoration: none;
+        font-weight: bold;
+        font-size: 14px;
+    }
+</style>
+
+<script>
+    function toggleProfileModal() {
+        var modal = document.getElementById('profileModal');
+        modal.style.display = (modal.style.display === 'flex') ? 'none' : 'flex';
+    }
+</script>

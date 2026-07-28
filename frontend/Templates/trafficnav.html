@@ -1,0 +1,64 @@
+{% load static %}
+<nav class="navbar navbar-expand-lg bg-secondary">
+  <div class="container-fluid">
+    <div><img src="{% static 'assets/images/logos.jpg' %}" alt="logo" height="50px" width="50px" class="rounded-circle"></div>
+    <h3 style="color: aliceblue;" class="ms-2 mb-0">SpeedWay</h3>
+    
+    <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbarSupportedContent" aria-controls="navbarSupportedContent" aria-expanded="false" aria-label="Toggle navigation">
+      <span class="navbar-toggler-icon"></span>
+    </button>
+
+    <div class="collapse navbar-collapse" id="navbarSupportedContent">
+      <ul class="navbar-nav me-auto mb-2 mb-lg-0 align-items-center">
+        <li class="nav-item">
+          <a class="nav-link active text-white" aria-current="page" href="/signal/tracker/">Home</a>
+        </li>
+        {% if selected_signal %}
+        <li class="nav-item">
+          <a class="nav-link text-white" href="{% url 'history' selected_signal.id %}">history</a>
+        </li>
+        {% endif %}
+        <!-- Dropdown Menu with Test Mode Toggle Switch inside -->
+        <li class="nav-item dropdown">
+          <a class="nav-link dropdown-toggle text-white" href="#" role="button" data-bs-toggle="dropdown" aria-expanded="false">
+            menu
+          </a>
+          <ul class="dropdown-menu">
+            <!-- Test Mode Toggle placed as the first option inside the dropdown -->
+            <li>
+              <div class="dropdown-item d-flex align-items-center justify-content-between" style="cursor: default;" onclick="event.stopPropagation();">
+                <span style="font-weight: bold; font-size: 13px;">Test Mode (<span id="mode-label" style="color: #00b894;">Room</span>)</span>
+                <label style="position: relative; display: inline-block; width: 36px; height: 20px; margin-bottom: 0;">
+                  <input type="checkbox" id="modeToggle" onclick="toggleMode()" style="opacity: 0; width: 0; height: 0;">
+                  <span style="position: absolute; cursor: pointer; top: 0; left: 0; right: 0; bottom: 0; background-color: #ccc; transition: .3s; border-radius: 20px;" class="nav-slider"></span>
+                </label>
+              </div>
+            </li>
+            <li><a class="dropdown-item" href="#">Ad</a></li>
+            <li><a class="dropdown-item" href="#">Another action</a></li>
+            <li><hr class="dropdown-divider"></li>
+            <li><a class="dropdown-item" href="#">Something else here</a></li>
+          </ul>
+        </li>
+
+        <li class="nav-item">
+          <a class="nav-link" href="/t_logout/" style="color: red;">logout</a>
+        </li>
+      </ul>
+    </div>
+  </div>
+</nav>
+
+<style>
+    /* Styling for the dropdown toggle switch slider */
+    input:checked + .nav-slider { background-color: #00b894 !important; }
+    input:checked + .nav-slider:before { transform: translateX(16px); }
+    .nav-slider:before {
+        position: absolute; content: "";
+        height: 14px; width: 14px;
+        left: 3px; bottom: 3px;
+        background-color: white;
+        transition: .3s;
+        border-radius: 50%;
+    }
+</style>

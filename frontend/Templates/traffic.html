@@ -1,0 +1,356 @@
+{% extends 'base.html' %}
+{% block content %}
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Traffic Control & Live Tracker</title>
+    
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+
+    <style>
+        html, body { 
+            margin: 0; 
+            padding: 0; 
+            height: 100%; 
+            font-family: Arial, sans-serif; 
+            display: flex; 
+            flex-direction: column; 
+        }
+
+        #map { 
+            width: 100%; 
+            flex: 1; 
+            position: relative; 
+        }
+        
+        .control-panel {
+            position: absolute; 
+            top: 80px; 
+            right: 20px;
+            background: rgba(255, 255, 255, 0.95); 
+            padding: 20px;
+            border-radius: 12px; 
+            box-shadow: 0 4px 15px rgba(0,0,0,0.2);
+            z-index: 1000; 
+            width: 260px; 
+            text-align: center;
+        }
+        .traffic-light-box {
+            background: #222; 
+            width: 70px; 
+            padding: 15px 5px;
+            border-radius: 15px; 
+            margin: 15px auto;
+            display: flex; 
+            flex-direction: column; 
+            gap: 12px; 
+            align-items: center;
+        }
+        .light { width: 40px; height: 40px; border-radius: 50%; background: #444; }
+        .light.red-on { background: #ff3333; box-shadow: 0 0 15px #ff3333; }
+        .light.green-on { background: #33ff33; box-shadow: 0 0 15px #33ff33; }
+        .info-text { font-size: 14px; font-weight: bold; color: #333; margin-top: 10px; }
+        .emoji-marker {
+            font-size: 28px;
+            text-align: center;
+            line-height: 28px;
+            background: transparent;
+            border: none;
+            cursor: pointer;
+        }
+    </style>
+</head>
+<body>
+
+    <div id="map"></div>
+
+    <div class="control-panel">
+        <h3>Traffic Controller</h3>
+        <hr style="margin: 10px 0;">
+        <div id="signal-name-info" style="font-size: 14px; font-weight: bold; color: #0984e3; margin-bottom: 5px;">
+            Signal: --
+        </div>
+        <div class="traffic-light-box">
+            <div id="red-light" class="light red-on"></div>
+            <div id="green-light" class="light"></div>
+        </div>
+        <div id="distance-info" class="info-text">Click a Signal on Map</div>
+        <div id="message-info" style="font-size: 13px; color: #d63031; font-weight: bold; margin-top: 8px;"></div>
+
+        <hr style="margin: 15px 0;">
+
+        <div style="background: #f8f9fa; padding: 12px; border-radius: 8px; text-align: center; font-size: 13px; border: 1px solid #ddd;">
+            <h4 style="margin: 0 0 10px 0; font-size: 14px; color: #2d3436;">Driver Profile</h4>
+            <div id="driver-profile-container">
+                <p style="margin: 0; color: #e74c3c;">No Driver Logged In</p>
+            </div>
+        </div>
+    </div>
+
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/11.0.0/firebase-app-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/11.0.0/firebase-database-compat.js"></script>
+
+    <script>
+        var defaultLat = 10.342318;
+        var defaultLon = 78.533929;
+
+        var map = L.map('map').setView([defaultLat, defaultLon], 16);
+        L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19 }).addTo(map);
+
+        var signalIcon = L.divIcon({
+            className: 'emoji-marker',
+            html: '🚦',
+            iconSize: [30, 30],
+            iconAnchor: [15, 15]
+        });
+
+        var signalsData = [
+            {% for sig in signals %}
+            {
+                id: "{{ sig.username }}",
+                lat: {{ sig.latitude }},
+                lng: {{ sig.longitude }}
+            }{% if not forloop.last %},{% endif %}
+            {% endfor %}
+        ];
+
+        var selectedSignal = null;
+        {% if selected_signal %}
+        selectedSignal = {
+            id: "{{ selected_signal.username }}",
+            lat: {{ selected_signal.latitude }},
+            lng: {{ selected_signal.longitude }}
+        };
+        {% elif signals %}
+        selectedSignal = signalsData[0];
+        {% endif %}
+
+        if (selectedSignal) {
+            map.setView([selectedSignal.lat, selectedSignal.lng], 16);
+            document.getElementById('signal-name-info').innerText = "Signal: " + selectedSignal.id;
+        }
+
+        signalsData.forEach(function(sig) {
+            var marker = L.marker([sig.lat, sig.lng], { icon: signalIcon }).addTo(map);
+            
+            marker.on('click', function() {
+                selectedSignal = sig;
+                map.setView([sig.lat, sig.lng], 16);
+                document.getElementById('signal-name-info').innerText = "Signal: " + sig.id;
+                updateTracker();
+            });
+        });
+
+        var ambulanceMarker = null;
+        var routeLine = null;
+        var signalLine = null;
+        var destinationMarker = null;
+        var latestAmbulanceData = null;
+        var lastLat = null;
+        var lastLon = null;
+        var isRoadMode = false;
+
+        function calculateDistance(lat1, lon1, lat2, lon2) {
+            var R = 6371e3; 
+            var φ1 = lat1 * Math.PI/180;
+            var φ2 = lat2 * Math.PI/180;
+            var Δφ = (lat2-lat1) * Math.PI/180;
+            var Δλ = (lon2-lon1) * Math.PI/180;
+
+            var a = Math.sin(Δφ/2) * Math.sin(Δφ/2) +
+                    Math.cos(φ1) * Math.cos(φ2) *
+                    Math.sin(Δλ/2) * Math.sin(Δλ/2);
+            var c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1-a));
+            return R * c; 
+        }
+
+        function getBearing(lat1, lon1, lat2, lon2) {
+            var y = Math.sin(lon2 - lon1) * Math.cos(lat2);
+            var x = Math.cos(lat1) * Math.sin(lat2) - Math.sin(lat1) * Math.cos(lat2) * Math.cos(lon2 - lon1);
+            var brng = Math.atan2(y, x);
+            return brng * 180 / Math.PI;
+        }
+
+        async function fetchRoute(lat1, lon1, lat2, lon2) {
+            try {
+                let response = await fetch(`https://router.project-osrm.org/route/v1/driving/${lon1},${lat1};${lon2},${lat2}?overview=full&geometries=geojson`);
+                let data = await response.json();
+                if (data.routes && data.routes.length > 0) {
+                    let route = data.routes[0];
+                    return {
+                        distance: route.distance,
+                        coordinates: route.geometry.coordinates.map(coord => [coord[1], coord[0]])
+                    };
+                }
+            } catch (error) {
+                console.error("Error fetching OSRM route:", error);
+            }
+            
+            let R = 6371e3;
+            let φ1 = lat1 * Math.PI/180, φ2 = lat2 * Math.PI/180;
+            let Δφ = (lat2-lat1) * Math.PI/180, Δλ = (lon2-lon1) * Math.PI/180;
+            let a = Math.sin(Δφ/2) * Math.sin(Δφ/2) + Math.cos(φ1) * Math.cos(φ2) * Math.sin(Δλ/2) * Math.sin(Δλ/2);
+            let fallbackDist = R * (2 * Math.atan2(Math.sqrt(a), Math.sqrt(1-a)));
+            return {
+                distance: fallbackDist,
+                coordinates: [[lat1, lon1], [lat2, lon2]]
+            };
+        }
+
+        const firebaseConfig = {
+            databaseURL: "https://ambulancetracker-990b9-default-rtdb.asia-southeast1.firebasedatabase.app"
+        };
+        firebase.initializeApp(firebaseConfig);
+        const db = firebase.database();
+
+        db.ref('ambulance/location').on('value', (snapshot) => {
+            latestAmbulanceData = snapshot.val();
+            if (latestAmbulanceData) {
+                if (typeof latestAmbulanceData.isRoadMode !== 'undefined') {
+                    isRoadMode = latestAmbulanceData.isRoadMode;
+                }
+            }
+            updateTracker();
+            updateDriverProfile(latestAmbulanceData);
+        });
+
+        function updateDriverProfile(data) {
+            var container = document.getElementById('driver-profile-container');
+            if (!container) return;
+            if (!data || data.emergency === false || !data.driver_name) {
+                container.innerHTML = `<p style="margin: 0; color: #e74c3c;">No Driver Logged In</p>`;
+                return;
+            }
+
+            var imgHtml = data.driver_image ? 
+                `<img src="${data.driver_image}" alt="Driver Image" style="width: 60px; height: 60px; border-radius: 50%; object-fit: cover; margin-bottom: 8px; border: 2px solid #0984e3;">` : 
+                `<div style="width: 60px; height: 60px; border-radius: 50%; background: #ccc; display: inline-flex; align-items: center; justify-content: center; margin-bottom: 8px; font-weight: bold; color: #555;">No Img</div>`;
+
+            container.innerHTML = `
+                ${imgHtml}
+                <p style="margin: 3px 0; text-align: left;"><strong>Name:</strong> ${data.driver_name || '--'}</p>
+                <p style="margin: 3px 0; text-align: left;"><strong>Type:</strong> ${data.vehicle_type || '--'}</p>
+                <p style="margin: 3px 0; text-align: left;"><strong>Vehicle No:</strong> ${data.vehicle_id || '--'}</p>
+                <p style="margin: 3px 0; text-align: left;"><strong>Phone:</strong> ${data.phone_number || '--'}</p>
+            `;
+        }
+
+        async function updateTracker() {
+            var data = latestAmbulanceData;
+
+            if (!data || data.emergency === false) {
+                if (ambulanceMarker) { map.removeLayer(ambulanceMarker); ambulanceMarker = null; }
+                if (routeLine) { map.removeLayer(routeLine); routeLine = null; }
+                if (signalLine) { map.removeLayer(signalLine); signalLine = null; }
+                if (destinationMarker) { map.removeLayer(destinationMarker); destinationMarker = null; }
+                lastLat = null;
+                lastLon = null;
+                document.getElementById('red-light').classList.add('red-on');
+                document.getElementById('green-light').classList.remove('green-on');
+                document.getElementById('distance-info').innerText = "Waiting for Ambulance...";
+                document.getElementById('message-info').innerText = "";
+                return;
+            }
+
+            var ambLat = data.latitude;
+            var ambLon = data.longitude;
+            var destLat = data.destLat;
+            var destLon = data.destLon;
+
+            let moveAngle = 0;
+            if (lastLat !== null && lastLon !== null) {
+                moveAngle = getBearing(lastLat, lastLon, ambLat, ambLon);
+            }
+            lastLat = ambLat;
+            lastLon = ambLon;
+
+            var ambulanceIcon = L.divIcon({ className: 'emoji-marker', html: '🚑', iconSize: [35, 35], iconAnchor: [17, 17] });
+            if (!ambulanceMarker) {
+                ambulanceMarker = L.marker([ambLat, ambLon], { icon: ambulanceIcon }).addTo(map).bindPopup("Live Ambulance");
+            } else {
+                ambulanceMarker.setLatLng([ambLat, ambLon]);
+            }
+
+            // Google Maps போல ஆம்புலன்ஸ் நகரும் போது அட்மின் மேப்பும் சேர்ந்து நகரும்
+            map.panTo([ambLat, ambLon]);
+
+            if (destLat && destLon) {
+                if (!destinationMarker) {
+                    var destIcon = L.divIcon({ className: 'emoji-marker', html: '🎯', iconSize: [30, 30], iconAnchor: [15, 15] });
+                    destinationMarker = L.marker([destLat, destLon], { icon: destIcon }).addTo(map).bindPopup("Destination");
+                } else {
+                    destinationMarker.setLatLng([destLat, destLon]);
+                }
+            }
+
+            if (destLat && destLon) {
+                if (isRoadMode) {
+                    let destRoute = await fetchRoute(ambLat, ambLon, destLat, destLon);
+                    if (routeLine) map.removeLayer(routeLine);
+                    routeLine = L.polyline(destRoute.coordinates, { color: 'blue', weight: 4, opacity: 0.7 }).addTo(map);
+                } else {
+                    if (routeLine) map.removeLayer(routeLine);
+                    routeLine = L.polyline([[ambLat, ambLon], [destLat, destLon]], { color: 'blue', weight: 4, dashArray: '5, 5', opacity: 0.7 }).addTo(map);
+                }
+            }
+
+            if (!selectedSignal && signalsData.length > 0) {
+                selectedSignal = signalsData[0];
+            }
+            if (!selectedSignal) return;
+
+            var targetLat = selectedSignal.lat;
+            var targetLon = selectedSignal.lng;
+            var distance = 0;
+
+            if (isRoadMode) {
+                var signalRoute = await fetchRoute(ambLat, ambLon, targetLat, targetLon);
+                distance = signalRoute.distance;
+
+                if (signalLine) map.removeLayer(signalLine);
+                signalLine = L.polyline(signalRoute.coordinates, { color: 'green', weight: 5 }).addTo(map);
+            } else {
+                distance = calculateDistance(ambLat, ambLon, targetLat, targetLon);
+
+                if (signalLine) map.removeLayer(signalLine);
+                signalLine = L.polyline([[ambLat, ambLon], [targetLat, targetLon]], { color: 'green', weight: 5 }).addTo(map);
+            }
+
+            document.getElementById('signal-name-info').innerText = "Signal: " + selectedSignal.id;
+            document.getElementById('distance-info').innerText = "Distance: " + distance.toFixed(1) + " meters";
+
+            var isAhead = true;
+            if (destLat && destLon) {
+                var totalDistToDest = calculateDistance(ambLat, ambLon, destLat, destLon);
+                var signalToDest = calculateDistance(targetLat, targetLon, destLat, destLon);
+                if (signalToDest > totalDistToDest) {
+                    isAhead = false;
+                }
+            }
+
+            var sigAngle = getBearing(ambLat, ambLon, targetLat, targetLon);
+            var angleDiff = Math.abs(moveAngle - sigAngle);
+            var isAligned = (lastLat === null || angleDiff < 30);
+
+            var threshold = isRoadMode ? 40 : 5;
+
+            if (distance <= threshold && isAhead && isAligned) { 
+                document.getElementById('red-light').classList.remove('red-on');
+                document.getElementById('green-light').classList.add('green-on');
+                document.getElementById('message-info').innerText = "Signal " + selectedSignal.id + " Green! Passing!";
+            } else {
+                document.getElementById('red-light').classList.add('red-on');
+                document.getElementById('green-light').classList.remove('green-on');
+                if (!isAhead) {
+                    document.getElementById('message-info').innerText = "Signal is Behind (Ignored)";
+                } else if (!isAligned) {
+                    document.getElementById('message-info').innerText = "Signal is on Parallel/Other Road (Ignored)";
+                } else {
+                    document.getElementById('message-info').innerText = "Ambulance Approaching...";
+                }
+            }
+        }
+    </script>
+</body>
+{% endblock %}

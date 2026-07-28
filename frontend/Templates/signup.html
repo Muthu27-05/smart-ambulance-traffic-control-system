@@ -1,0 +1,63 @@
+{% load static %}
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>nammatha</title>
+    {% load bootstrap5 %}
+    {% bootstrap_css %}
+    {% bootstrap_javascript %}
+</head>
+<body><div class="container">
+    <h1>login page </h1>
+    <a href="/login/">
+      <button style="position: fixed;right: 20px;top: 20px;z-index: 1000;">Back</button></a>
+    <form action="" method="POST" enctype="multipart/form-data">{% csrf_token %}
+        <div class="mb-3">
+          <label for="exampleInputEmail1" class="form-label">first name</label>
+          <input type="text" class="form-control"name="firstname" id="exampleInputEmail1" aria-describedby="emailHelp" required>
+        </div>
+        <div class="mb-3">
+            <label for="exampleInputEmail1" class="form-label">last name</label>
+            <input type="text" class="form-control"name="lastname" id="exampleInputEmail1" aria-describedby="emailHelp" required>
+          </div>
+          <div class="mb-3">
+            <label for="exampleInputEmail1" class="form-label">email address</label>
+            <input type="email" class="form-control"name="email" id="exampleInputEmail1" aria-describedby="emailHelp" required>
+          </div>
+          
+          <div class="mb-3">
+            <label for="exampleInputEmail1" class="form-label">User Id</label>
+            <input type="text" class="form-control"name="username" id="exampleInputEmail1" aria-describedby="emailHelp" required>
+          </div>
+          <p class="text-danger fw-bold">{{error}}</p>  
+          <div class="mb-3">
+            <label for="exampleInputEmail1" class="form-label">vehicle id</label>
+            <input type="text" class="form-control"name="vehicleid" id="exampleInputEmail1" aria-describedby="emailHelp" required>
+          </div>
+          <div class="mb-3">
+            <label for="exampleInputEmail1" class="form-label">vehicle type</label>
+            <select id="vehicletype" name="vehicletype" required><option value="" disabled selected>select</option>
+            <option value="ambulance">Ambulace</option>
+            <option value="fire engine">Fire Engine</option>
+            <option value="vip">vip</option></select>
+          </div>
+          <div class="mb-3">
+            <label for="exampleInputEmail1" class="form-label">Phone Number</label>
+            <input type="text" class="form-control"name="phone" id="exampleInputEmail1" aria-describedby="emailHelp" required>
+          </div>
+          <div class="mb-3">
+            <label for="vehicleimage" class="form-label">profile</label>
+            <input type="file" class="form-control"name="image" id="vehicleimage" aria-describedby="emailHelp">
+          </div>
+          <div class="mb-3">
+          <label for="exampleInputPassword1" class="form-label">Password</label>
+          <input type="password" class="form-control"name="password" id="exampleInputPassword1" required>
+        </div>
+        
+        
+        <button type="submit" style="background-color: green;" class="btn btn-primary">signup</button>
+      </form></div>
+</body>
+</html>

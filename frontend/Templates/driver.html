@@ -1,0 +1,221 @@
+{% extends 'base2.html' %}
+{% block content %}
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Driver Emergency Mode</title>
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+    <style>
+        body, html { margin: 0; padding: 0; height: 100%; font-family: Arial, sans-serif; text-align: center; }
+        #map { width: 100%; height: 50vh; }
+        .panel { padding: 10px; background: #111; color: #fff; height: 50vh; overflow-y: auto; }
+        button.emergency-btn { padding: 8px 16px; font-size: 15px; background: #e84118; color: white; border: none; border-radius: 8px; cursor: pointer; font-weight: bold; }
+        #status { margin-top: 4px; font-size: 12px; color: #fbc531; }
+        .driver-info { font-size: 13px; font-weight: bold; color: #00d2d3; margin-top: 3px; }
+        .emoji-marker { font-size: 28px; text-align: center; line-height: 28px; background: transparent; border: none; }
+    </style>
+</head>
+<body>
+
+    <div id="map"></div>
+    <div class="panel">
+        <h2>Ambulance Driver Panel</h2>
+        <button class="emergency-btn" onclick="startEmergency()">Start Emergency & GPS</button>
+        <p id="status">Status: Tap anywhere on map to set Destination</p>
+        <div id="dest-info" class="driver-info">Destination: Not Set</div>
+        <div id="next-signal" class="driver-info">Next Signal (Ahead): --</div>
+        <div id="signal-distance" class="driver-info">Distance: --</div>
+        <div id="signal-status-msg" style="font-size: 13px; color: #ff3838; font-weight: bold; margin-top: 3px;"></div>
+    </div>
+
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/11.0.0/firebase-app-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/11.0.0/firebase-database-compat.js"></script>
+
+    <script>
+        var map = L.map('map').setView([10.342318, 78.533929], 16);
+        L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19 }).addTo(map);
+
+        setTimeout(function() { map.invalidateSize(); }, 200);
+
+        var signalIcon = L.divIcon({ className: 'emoji-marker', html: '🚦', iconSize: [30, 30], iconAnchor: [15, 15] });
+
+        var signalsData = [
+            {% for sig in signals %}
+            {
+                id: "{{ sig.signal_id }}",
+                lat: {{ sig.latitude }},
+                lng: {{ sig.longitude }}
+            }{% if not forloop.last %},{% endif %}
+            {% endfor %}
+        ];
+
+        var signalMarkers = {};
+        signalsData.forEach(function(sig) {
+            var m = L.marker([sig.lat, sig.lng], { icon: signalIcon }).addTo(map).bindPopup("Signal: " + sig.id);
+            signalMarkers[sig.id] = m;
+        });
+
+        var destinationMarker = null;
+        var destLat = null, destLon = null;
+        var ambulanceMarker = null;
+        var driverRouteLine = null;
+        var driverSignalLine = null;
+        var isDriverRoadMode = false;
+
+        const firebaseConfig = {
+            databaseURL: "https://ambulancetracker-990b9-default-rtdb.asia-southeast1.firebasedatabase.app"
+        };
+        firebase.initializeApp(firebaseConfig);
+        const db = firebase.database();
+
+        map.on('click', function(e) {
+            destLat = e.latlng.lat;
+            destLon = e.latlng.lng;
+
+            if (destinationMarker) {
+                destinationMarker.setLatLng([destLat, destLon]);
+            } else {
+                var destIcon = L.divIcon({ className: 'emoji-marker', html: '🎯', iconSize: [30, 30], iconAnchor: [15, 15] });
+                destinationMarker = L.marker([destLat, destLon], { icon: destIcon }).addTo(map).bindPopup("Destination Set").openPopup();
+            }
+            document.getElementById("dest-info").innerText = "Destination Set: (" + destLat.toFixed(4) + ", " + destLon.toFixed(4) + ")";
+            document.getElementById("status").innerText = "Destination Selected! Click Start Emergency.";
+        });
+
+        function calculateDistance(lat1, lon1, lat2, lon2) {
+            var R = 6371e3; 
+            var φ1 = lat1 * Math.PI/180;
+            var φ2 = lat2 * Math.PI/180;
+            var Δφ = (lat2-lat1) * Math.PI/180;
+            var Δλ = (lon2-lon1) * Math.PI/180;
+            var a = Math.sin(Δφ/2) * Math.sin(Δφ/2) + Math.cos(φ1) * Math.cos(φ2) * Math.sin(Δλ/2) * Math.sin(Δλ/2);
+            var c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1-a));
+            return R * c; 
+        }
+
+        async function fetchDriverRoute(lat1, lon1, lat2, lon2) {
+            try {
+                let response = await fetch(`https://router.project-osrm.org/route/v1/driving/${lon1},${lat1};${lon2},${lat2}?overview=full&geometries=geojson`);
+                let data = await response.json();
+                if (data.routes && data.routes.length > 0) {
+                    let route = data.routes[0];
+                    return {
+                        distance: route.distance,
+                        coordinates: route.geometry.coordinates.map(coord => [coord[1], coord[0]])
+                    };
+                }
+            } catch (error) {
+                console.error("OSRM error:", error);
+            }
+            let dist = calculateDistance(lat1, lon1, lat2, lon2);
+            return { distance: dist, coordinates: [[lat1, lon1], [lat2, lon2]] };
+        }
+
+        db.ref('ambulance/location').on('value', (snapshot) => {
+            const data = snapshot.val();
+            if (data) {
+                if (typeof data.isRoadMode !== 'undefined') {
+                    isDriverRoadMode = data.isRoadMode;
+                }
+
+                var signalId = data.nearest_signal ? data.nearest_signal : "--";
+                var distance = data.signal_distance ? data.signal_distance : "--";
+
+                document.getElementById("next-signal").innerText = "Next Signal (Ahead): " + signalId;
+                document.getElementById("signal-distance").innerText = "Distance: " + distance + " meters";
+
+                var threshold = isDriverRoadMode ? 40 : 5;
+                if (signalId !== "--" && distance !== "--" && parseFloat(distance) <= threshold) {
+                    document.getElementById("signal-status-msg").innerText = "Signal " + signalId + " is GREEN! Passing.";
+                    document.getElementById("signal-status-msg").style.color = "#2ed573";
+                } else if (signalId !== "--") {
+                    document.getElementById("signal-status-msg").innerText = "Approaching Signal " + signalId + " (Red Light)";
+                    document.getElementById("signal-status-msg").style.color = "#ff4757";
+                } else {
+                    document.getElementById("signal-status-msg").innerText = "Waiting for signal detection...";
+                    document.getElementById("signal-status-msg").style.color = "#fbc531";
+                }
+            }
+        });
+
+        function startEmergency() {
+            if (!destLat || !destLon) {
+                alert("Please tap on the map to set a destination first!");
+                return;
+            }
+
+            if (navigator.geolocation) {
+                document.getElementById("status").innerText = "Emergency Active. Tracking GPS...";
+                
+                navigator.geolocation.watchPosition(async (position) => {
+                    const lat = position.coords.latitude;
+                    const lon = position.coords.longitude;
+
+                    let nearestSig = null;
+                    let minReadableDist = Infinity;
+                    signalsData.forEach(sig => {
+                        let d = calculateDistance(lat, lon, sig.lat, sig.lng);
+                        if (d < minReadableDist) {
+                            minReadableDist = d;
+                            nearestSig = sig;
+                        }
+                    });
+
+                    db.ref('ambulance/location').update({
+                        emergency: true,
+                        latitude: lat,
+                        longitude: lon,
+                        destLat: destLat,
+                        destLon: destLon,
+                        nearest_signal: nearestSig ? nearestSig.id : "--",
+                        signal_distance: minReadableDist.toFixed(1),
+                        timestamp: Date.now(),
+                        driver_name: "{{ request.user.username }}",
+                        vehicle_id: "{{ request.user.vehicle_id }}",
+                        vehicle_type: "{{ request.user.vehicle_type }}",
+                        phone_number: "{{ request.user.phone_number }}",
+                        driver_image: "{% if request.user.driver_image %}{{ request.user.driver_image.url }}{% endif %}"
+                    });
+
+                    var ambulanceIcon = L.divIcon({ className: 'emoji-marker', html: '🚑', iconSize: [35, 35], iconAnchor: [17, 17] });
+                    if (!ambulanceMarker) {
+                        ambulanceMarker = L.marker([lat, lon], { icon: ambulanceIcon }).addTo(map).bindPopup("My Ambulance");
+                    } else {
+                        ambulanceMarker.setLatLng([lat, lon]);
+                    }
+
+                    // Google Maps போல வண்டி நகரும் போது மேப்பும் சேர்ந்து நகரும்
+                    map.panTo([lat, lon]);
+
+                    if (isDriverRoadMode) {
+                        let destRoute = await fetchDriverRoute(lat, lon, destLat, destLon);
+                        if (driverRouteLine) map.removeLayer(driverRouteLine);
+                        driverRouteLine = L.polyline(destRoute.coordinates, { color: 'blue', weight: 4, opacity: 0.7 }).addTo(map);
+                    } else {
+                        if (driverRouteLine) map.removeLayer(driverRouteLine);
+                        driverRouteLine = L.polyline([[lat, lon], [destLat, destLon]], { color: 'blue', weight: 4, dashArray: '5, 5', opacity: 0.7 }).addTo(map);
+                    }
+
+                    if (nearestSig) {
+                        if (isDriverRoadMode) {
+                            let sigRoute = await fetchDriverRoute(lat, lon, nearestSig.lat, nearestSig.lng);
+                            if (driverSignalLine) map.removeLayer(driverSignalLine);
+                            driverSignalLine = L.polyline(sigRoute.coordinates, { color: 'green', weight: 5 }).addTo(map);
+                        } else {
+                            if (driverSignalLine) map.removeLayer(driverSignalLine);
+                            driverSignalLine = L.polyline([[lat, lon], [nearestSig.lat, nearestSig.lng]], { color: 'green', weight: 5 }).addTo(map);
+                        }
+                    }
+
+                }, (error) => {
+                    document.getElementById("status").innerText = "GPS Error: " + error.message;
+                }, { enableHighAccuracy: true });
+
+            } else {
+                alert("Geolocation not supported");
+            }
+        }
+    </script>
+</body>
+{% endblock %}
